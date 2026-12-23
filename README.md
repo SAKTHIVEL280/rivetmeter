@@ -4,6 +4,14 @@
 
 A free, local Rust desktop performance lab for Windows. RivetMeter captures a running process (optionally its descendants) and lets you compare two recorded workloads without sending your data anywhere.
 
+**[Download the free Windows x64 preview (4.26 MB)](https://github.com/SAKTHIVEL280/rivetmeter/releases/download/v0.1.0/RivetMeter-0.1.0-windows-x64.zip)** · [Release notes and checksums](https://github.com/SAKTHIVEL280/rivetmeter/releases/tag/v0.1.0) · [Windows CI](https://github.com/SAKTHIVEL280/rivetmeter/actions/runs/51292187564)
+
+Extract the ZIP and run `rivetmeter.exe` on a compatible Direct3D 12 Windows x64 PC. This is an unsigned preview, not a production-ready build; review the verification notes below.
+
+![RivetMeter comparison screen](docs/screenshots/compare-light.png)
+
+*Actual application rendered by Windows CI using illustrative sample data; not a performance claim.* [Capture view](docs/screenshots/capture.png) · [Recordings view](docs/screenshots/recordings.png)
+
 ## What you can do
 
 - Record CPU share of total logical CPU capacity, process working-set memory, and process I/O at 0.5–10 second intervals.
