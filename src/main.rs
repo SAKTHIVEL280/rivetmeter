@@ -595,18 +595,53 @@ fn draw_segment(p: &egui::Painter, points: Vec<egui::Pos2>, color: Color32) {
     }
 }
 
+#[cfg(windows)]
+fn windows_graphics_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::WgpuSetupCreateNew;
+    let mut setup = WgpuSetupCreateNew::default();
+    // Prefer the integrated GPU to reduce overhead and avoid waking the
+    // discrete GPU just to display a performance recording.
+    setup.instance_descriptor.backends = wgpu::Backends::DX12;
+    setup.power_preference = wgpu::PowerPreference::LowPower;
+    eframe::egui_wgpu::WgpuConfiguration {
+        wgpu_setup: setup.into(),
+        ..Default::default()
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1240., 820.])
-            .with_min_inner_size([980., 680.]),
+            .with_min_inner_size([980., 480.]),
+        #[cfg(not(windows))]
         renderer: eframe::Renderer::Glow,
+        #[cfg(windows)]
+        renderer: eframe::Renderer::Wgpu,
+        #[cfg(windows)]
+        wgpu_options: windows_graphics_options(),
         ..Default::default()
     };
     let result = eframe::run_native(
         "RivetMeter",
         options,
         Box::new(|cc| {
+            #[cfg(windows)]
+            if let (Some(state), Some(path)) = (
+                &cc.wgpu_render_state,
+                std::env::var_os("RIVETMETER_STARTUP_LOG"),
+            ) {
+                let info = state.adapter.get_info();
+                if let Err(error) = std::fs::write(
+                    path,
+                    format!(
+                        "Graphics adapter: {} ({:?}, {:?})\n",
+                        info.name, info.backend, info.device_type
+                    ),
+                ) {
+                    eprintln!("Could not write graphics diagnostic: {error}");
+                }
+            }
             configure(&cc.egui_ctx, true);
             Ok(Box::new(App::new()))
         }),
@@ -616,6 +651,16 @@ fn main() -> eframe::Result<()> {
         std::fs::write(path, format!("{error:?}\n")).unwrap_or_else(|write_error| {
             eprintln!("Could not write startup diagnostic: {write_error}");
         });
+    }
+    // Give normal Windows desktop users a readable error instead of silently
+    // exiting. CI uses the opt-in diagnostic file and never waits for a dialog.
+    #[cfg(windows)]
+    if let (Err(error), None) = (&result, std::env::var_os("RIVETMETER_STARTUP_LOG")) {
+        rfd::MessageDialog::new()
+                .set_title("RivetMeter could not start")
+                .set_level(rfd::MessageLevel::Error)
+                .set_description(format!("Check that your graphics driver supports Direct3D 12. If this persists, report the error below.\n\n{error}"))
+                .show();
     }
     result
 }
@@ -1408,12 +1453,12 @@ mod ui_tests {
         };
         for dark in [true, false] {
             configure(&ctx, dark);
-            for width in [980., 1240.] {
+            for (width, height) in [(980., 480.), (980., 680.), (1240., 820.)] {
                 for page in [Page::Capture, Page::Recordings, Page::Compare] {
                     let input = egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
-                            Vec2::new(width, 680.),
+                            Vec2::new(width, height),
                         )),
                         ..Default::default()
                     };

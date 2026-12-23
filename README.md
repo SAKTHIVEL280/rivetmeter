@@ -34,7 +34,7 @@ cargo build --release --locked
 cargo test --locked --all-targets
 ```
 
-The Windows executable is `target/release/rivetmeter.exe`. Linux builds use X11/Wayland and OpenGL; Windows is the first-release target.
+The Windows executable is `target/release/rivetmeter.exe`. Windows uses a native Direct3D 12 renderer (through wgpu); Linux uses X11/Wayland and OpenGL. A compatible Direct3D 12 adapter is required for Windows. Windows is the first-release target.
 
 ## Privacy and release status
 

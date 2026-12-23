@@ -6,7 +6,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust stable
@@ -32,7 +32,8 @@ jobs:
             Start-Sleep -Seconds 6
             $process.Refresh()
             if ($process.HasExited) { throw "RivetMeter exited early: $($process.ExitCode)" }
-            Write-Host 'Process stayed alive for six seconds. Interactive visual QA is separate.'
+            if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No native application window was detected' }
+            Write-Host 'Process stayed alive for six seconds and created a native window. Interactive visual QA is separate.'
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
             Remove-Item Env:RIVETMETER_STARTUP_LOG -ErrorAction SilentlyContinue
@@ -94,14 +95,16 @@ jobs:
           New-Item -Type Directory -Path dist
           Copy-Item target/release/rivetmeter.exe,README.md,LICENSE -Destination dist
           Copy-Item assets/fonts/Plex-OFL.txt,assets/fonts/DMMono-OFL.txt -Destination dist
-          Compress-Archive -Path dist/* -DestinationPath RivetMeter-windows-x64.zip
-          $hash=(Get-FileHash RivetMeter-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  RivetMeter-windows-x64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+          Expand-Archive -Path assets/third-party-notices.zip -DestinationPath dist
+          if (-not (Test-Path dist/THIRD_PARTY_NOTICES.txt)) { throw "Third-party notices missing" }
+          Compress-Archive -Path dist/* -DestinationPath RivetMeter-0.1.0-windows-x64.zip
+          $hash=(Get-FileHash RivetMeter-0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  RivetMeter-0.1.0-windows-x64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: rivetmeter-windows-x64
           path: |
-            RivetMeter-windows-x64.zip
+            RivetMeter-0.1.0-windows-x64.zip
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

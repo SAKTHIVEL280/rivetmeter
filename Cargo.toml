@@ -6,7 +6,7 @@ description = "Local, repeatable desktop application performance recordings and 
 license = "MIT"
 
 [dependencies]
-eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts"] }
 sysinfo = "0.33"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -16,6 +16,11 @@ codegen-units = 1
 lto = "thin"
 strip = true
 
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "x11", "wayland"] }
+
 [target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["wgpu"] }
+wgpu = { version = "24.0.5", default-features = false, features = ["dx12"] }
 rfd = { version = "0.15", default-features = false }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Performance"] }
