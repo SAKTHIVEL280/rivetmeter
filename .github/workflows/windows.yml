@@ -1,0 +1,50 @@
+name: Windows verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          rustc --version
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets
+      - run: cargo build --locked --release
+      - name: Launch smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path target/release/rivetmeter.exe
+          $process = Start-Process -FilePath $exe -PassThru
+          try {
+            Start-Sleep -Seconds 6
+            $process.Refresh()
+            if ($process.HasExited) { throw "RivetMeter exited early: $($process.ExitCode)" }
+            Write-Host 'Process stayed alive for six seconds. Interactive visual QA is separate.'
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Package preview
+        shell: pwsh
+        run: |
+          New-Item -Type Directory -Path dist
+          Copy-Item target/release/rivetmeter.exe,README.md,LICENSE -Destination dist
+          Compress-Archive -Path dist/* -DestinationPath RivetMeter-windows-x64.zip
+          $hash=(Get-FileHash RivetMeter-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  RivetMeter-windows-x64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rivetmeter-windows-x64
+          path: |
+            RivetMeter-windows-x64.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
