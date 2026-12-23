@@ -6,7 +6,9 @@
 - Run a workload with short-lived descendants and permission-denied processes. Confirm missing values are visibly missing and the app does not silently claim success.
 - Record the Windows version and executable SHA-256 with actual test results. A compile check, headless layout test and successful launch are not substitutes for interactive validation.
 
-## Verified 2026-12-23
+## Verification results, 2026-12-23
 
-- Linux: 12 tests passed (11 integration tests, one UI rendering test). Formatting and Clippy with warnings denied pass.
-- Windows GNU x64: all targets type-checked via Clippy with warnings denied; no Windows execution yet. The Linux VM has no Windows linker libraries or Windows desktop. GitHub Windows CI and interactive verification remain pending.
+- Windows CI, commit `3e3e015`, [run 51231330893](https://github.com/SAKTHIVEL280/rivetmeter/actions/runs/51231330893): 13 tests and native release build passed. Launch smoke test exited with code 1; no diagnostic was captured, and review screenshots and packaging were skipped.
+- Unslop design, commit `e1d2b6f`: Linux 14 tests, formatting, Clippy and Windows x64 MSVC cross-target Clippy passed. No Windows GUI launch was verified on this revision.
+- Diagnostic branch: opt-in startup error file and process output collection in Windows CI; screenshot rendering attempted independently of the launch smoke result. Packaging remains gated on successful tests, build, and smoke test. This branch requires its own CI run.
+- Interactive QA remains required at 1366 × 768 / 125% scaling and 1920 × 1080 / 100%. The current minimum of 980 × 680 logical points may exceed the available desktop height at 125%; verify capture Start, Save and Export are reachable with mouse and keyboard. Record actual behavior; do not treat a screenshot or six-second process survival as proof of usable operation.

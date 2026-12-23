@@ -18,12 +18,16 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
-      - run: cargo build --locked --release
+      - name: Build release
+        id: release_build
+        run: cargo build --locked --release
       - name: Launch smoke test
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path diagnostics | Out-Null
+          $env:RIVETMETER_STARTUP_LOG = Join-Path $PWD 'diagnostics/release-startup.txt'
           $exe = Resolve-Path target/release/rivetmeter.exe
-          $process = Start-Process -FilePath $exe -PassThru
+          $process = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput diagnostics/release-stdout.txt -RedirectStandardError diagnostics/release-stderr.txt
           try {
             Start-Sleep -Seconds 6
             $process.Refresh()
@@ -31,15 +35,19 @@ jobs:
             Write-Host 'Process stayed alive for six seconds. Interactive visual QA is separate.'
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+            Remove-Item Env:RIVETMETER_STARTUP_LOG -ErrorAction SilentlyContinue
           }
       - name: Render review screenshots in debug app
+        if: always() && steps.release_build.outcome == 'success'
         shell: pwsh
         run: |
           cargo build --locked
           if ($LASTEXITCODE -ne 0) { throw 'Debug build failed' }
+          New-Item -ItemType Directory -Force -Path diagnostics | Out-Null
           $env:RIVETMETER_REVIEW_DIR = Join-Path $PWD 'review'
+          $env:RIVETMETER_STARTUP_LOG = Join-Path $PWD 'diagnostics/debug-startup.txt'
           $exe = Resolve-Path target/debug/rivetmeter.exe
-          $process = Start-Process -FilePath $exe -PassThru
+          $process = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput diagnostics/debug-stdout.txt -RedirectStandardError diagnostics/debug-stderr.txt
           try {
             if (-not $process.WaitForExit(30000)) { throw 'Screenshot render timed out' }
             if ($process.ExitCode -ne 0) { throw "Screenshot app exited: $($process.ExitCode)" }
@@ -54,13 +62,31 @@ jobs:
             }
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
-            Remove-Item Env:RIVETMETER_REVIEW_DIR
+            Remove-Item Env:RIVETMETER_REVIEW_DIR -ErrorAction SilentlyContinue
+            Remove-Item Env:RIVETMETER_STARTUP_LOG -ErrorAction SilentlyContinue
           }
+      - name: Display startup diagnostics
+        if: always() && steps.release_build.outcome == 'success'
+        shell: pwsh
+        run: |
+          Get-ChildItem diagnostics/*.txt -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "=== $($_.Name) ==="
+            Get-Content $_.FullName
+          }
+      - name: Upload startup diagnostics
+        if: always() && steps.release_build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rivetmeter-startup-diagnostics
+          path: diagnostics/*.txt
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: always() && steps.release_build.outcome == 'success'
         with:
           name: rivetmeter-design-review
           path: review/*.png
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
       - name: Package preview
         shell: pwsh

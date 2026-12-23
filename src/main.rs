@@ -603,14 +603,21 @@ fn main() -> eframe::Result<()> {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "RivetMeter",
         options,
         Box::new(|cc| {
             configure(&cc.egui_ctx, true);
             Ok(Box::new(App::new()))
         }),
-    )
+    );
+    // Opt-in diagnostic for the Windows GUI subsystem, which has no console.
+    if let (Err(error), Some(path)) = (&result, std::env::var_os("RIVETMETER_STARTUP_LOG")) {
+        std::fs::write(path, format!("{error:?}\n")).unwrap_or_else(|write_error| {
+            eprintln!("Could not write startup diagnostic: {write_error}");
+        });
+    }
+    result
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
