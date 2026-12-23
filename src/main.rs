@@ -8,6 +8,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(debug_assertions)]
+mod review;
+
 const ACCENT: Color32 = Color32::from_rgb(112, 183, 169);
 const BLUE: Color32 = Color32::from_rgb(144, 164, 239);
 
@@ -74,6 +77,8 @@ struct App {
     counter_path: String,
     saved_current: bool,
     confirm_discard: bool,
+    #[cfg(debug_assertions)]
+    review: Option<review::Review>,
 }
 fn default_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("LOCALAPPDATA") {
@@ -107,6 +112,8 @@ impl App {
             counter_path: String::new(),
             saved_current: true,
             confirm_discard: false,
+            #[cfg(debug_assertions)]
+            review: review::Review::from_env(),
         };
         app.reload_library();
         app
@@ -548,6 +555,14 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let v = self.worker.view.lock().unwrap().clone();
+        #[cfg(debug_assertions)]
+        let v = if let Some(mut review) = self.review.take() {
+            let view = review.prepare(ctx, self);
+            self.review = Some(review);
+            view
+        } else {
+            v
+        };
         if self.pending && v.running {
             self.pending = false;
         }
@@ -647,6 +662,10 @@ impl eframe::App for App {
                     }
                 });
         });
+        #[cfg(debug_assertions)]
+        if let Some(review) = self.review.as_mut() {
+            review.after_draw(ctx);
+        }
         ctx.request_repaint_after(if v.running || self.pending {
             Duration::from_millis(200)
         } else {

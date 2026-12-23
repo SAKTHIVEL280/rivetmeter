@@ -32,6 +32,36 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
           }
+      - name: Render review screenshots in debug app
+        shell: pwsh
+        run: |
+          cargo build --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Debug build failed' }
+          $env:RIVETMETER_REVIEW_DIR = Join-Path $PWD 'review'
+          $exe = Resolve-Path target/debug/rivetmeter.exe
+          $process = Start-Process -FilePath $exe -PassThru
+          try {
+            if (-not $process.WaitForExit(30000)) { throw 'Screenshot render timed out' }
+            if ($process.ExitCode -ne 0) { throw "Screenshot app exited: $($process.ExitCode)" }
+            Add-Type -AssemblyName System.Drawing
+            foreach ($name in @('capture','recordings','compare','compare-light')) {
+              $source = Join-Path $env:RIVETMETER_REVIEW_DIR "$name.bmp"
+              $image = [System.Drawing.Image]::FromFile($source)
+              try {
+                if ($image.Width -lt 900 -or $image.Height -lt 580) { throw 'Screenshot too small' }
+                $image.Save((Join-Path $env:RIVETMETER_REVIEW_DIR "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+              } finally { $image.Dispose() }
+            }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+            Remove-Item Env:RIVETMETER_REVIEW_DIR
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rivetmeter-design-review
+          path: review/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Package preview
         shell: pwsh
         run: |
