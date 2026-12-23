@@ -12,6 +12,16 @@ Extract the ZIP and run `rivetmeter.exe` on a compatible Direct3D 12 Windows x64
 
 *Actual application rendered by Windows CI using illustrative sample data; not a performance claim.* [Capture view](docs/screenshots/capture.png) · [Recordings view](docs/screenshots/recordings.png)
 
+### Scoop (experimental)
+
+If you already use [Scoop](https://scoop.sh/), the project provides a self-hosted manifest for the same ZIP:
+
+```powershell
+scoop install https://raw.githubusercontent.com/SAKTHIVEL280/rivetmeter/main/bucket/rivetmeter.json
+````
+
+Manifest schema, archive checksum and executable path verified. Windows installation through Scoop has not yet been tested; this is not an official Scoop bucket listing.
+
 ## What you can do
 
 - Record CPU share of total logical CPU capacity, process working-set memory, and process I/O at 0.5–10 second intervals.

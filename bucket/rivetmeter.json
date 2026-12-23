@@ -1,0 +1,20 @@
+{
+  "version": "0.1.0",
+  "description": "Record and compare application CPU, memory and process I/O on Windows (public preview).",
+  "homepage": "https://github.com/SAKTHIVEL280/rivetmeter",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/SAKTHIVEL280/rivetmeter/releases/download/v0.1.0/RivetMeter-0.1.0-windows-x64.zip",
+      "hash": "ba8f061da57613d1bdb9b93060c89e79e4dec55017bb667438b3ccf56d21a32d"
+    }
+  },
+  "bin": "rivetmeter.exe",
+  "shortcuts": [
+    [
+      "rivetmeter.exe",
+      "RivetMeter"
+    ]
+  ],
+  "notes": "Unsigned preview; Windows x64 and Direct3D 12 support required. Review the release notes before use."
+}
