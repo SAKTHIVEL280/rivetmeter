@@ -67,6 +67,7 @@ jobs:
         run: |
           New-Item -Type Directory -Path dist
           Copy-Item target/release/rivetmeter.exe,README.md,LICENSE -Destination dist
+          Copy-Item assets/fonts/OFL.txt -Destination dist/Inter-OFL.txt
           Compress-Archive -Path dist/* -DestinationPath RivetMeter-windows-x64.zip
           $hash=(Get-FileHash RivetMeter-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  RivetMeter-windows-x64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
@@ -78,3 +79,4 @@ jobs:
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+

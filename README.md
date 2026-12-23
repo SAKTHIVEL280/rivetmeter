@@ -43,3 +43,7 @@ RivetMeter has no accounts, telemetry, network service, driver or background dae
 See [design notes](docs/DESIGN.md) and [testing notes](docs/TESTING.md).
 
 MIT license.
+
+### Typography
+
+Inter by the Inter Project Authors is bundled under the SIL Open Font License 1.1. See [the font license](assets/fonts/OFL.txt).
