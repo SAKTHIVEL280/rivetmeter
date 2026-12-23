@@ -1,6 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use eframe::egui::{self, Color32, RichText, Vec2};
-use egui_plot::{Legend, Line, Plot, PlotPoints};
 use rivetmeter::worker::{Command, View, Worker};
 use rivetmeter::{csv, import, save, stats, warnings, Identity, Recording, Sample, Stats};
 use std::{
@@ -11,159 +10,213 @@ use std::{
 #[cfg(debug_assertions)]
 mod review;
 
-const ACCENT: Color32 = Color32::from_rgb(108, 151, 244);
-const BLUE: Color32 = Color32::from_rgb(68, 175, 154);
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
-fn muted(ui: &egui::Ui) -> Color32 {
+fn secondary(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        rgb(158, 166, 181)
+        rgb(169, 170, 166)
     } else {
-        rgb(83, 92, 108)
+        rgb(81, 83, 79)
     }
 }
-fn surface(ui: &egui::Ui) -> egui::Frame {
-    egui::Frame::new()
-        .fill(ui.visuals().window_fill)
-        .stroke(egui::Stroke::new(
-            1_f32,
-            ui.visuals().widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(10)
-        .inner_margin(egui::Margin::same(14))
-}
-fn page_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(27.).family(bold_family()));
-    ui.label(RichText::new(subtitle).size(13.).color(muted(ui)));
-    ui.add_space(9.);
-}
-fn section_title(ui: &mut egui::Ui, label: &str) {
-    ui.label(RichText::new(label).size(15.).family(bold_family()));
-}
-fn primary_button(ui: &egui::Ui, label: &str) -> egui::Button<'static> {
-    let fill = if ui.visuals().dark_mode {
-        rgb(109, 151, 244)
+fn accent(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        rgb(231, 174, 77)
     } else {
-        rgb(40, 91, 190)
-    };
-    let text = if ui.visuals().dark_mode {
-        rgb(13, 24, 48)
+        rgb(142, 88, 14)
+    }
+}
+fn baseline(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        rgb(142, 148, 147)
     } else {
-        Color32::WHITE
-    };
-    egui::Button::new(
-        RichText::new(label.to_owned())
-            .family(bold_family())
-            .color(text),
-    )
-    .fill(fill)
-    .stroke(egui::Stroke::NONE)
-    .min_size(Vec2::new(126., 36.))
+        rgb(102, 107, 107)
+    }
 }
-
-fn main() -> eframe::Result<()> {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1120., 740.])
-            .with_min_inner_size([900., 640.]),
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
-    };
-    eframe::run_native(
-        "RivetMeter",
-        options,
-        Box::new(|cc| {
-            configure(&cc.egui_ctx, true);
-            Ok(Box::new(App::new()))
-        }),
-    )
+fn number(value: impl Into<String>, size: f32) -> RichText {
+    RichText::new(value).monospace().size(size)
 }
-fn bold_family() -> egui::FontFamily {
-    egui::FontFamily::Name("Inter Bold".into())
+fn section(ui: &mut egui::Ui, label: &str) {
+    ui.label(RichText::new(label).size(17.));
+}
+fn hairline(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.), egui::Sense::hover());
+    ui.painter().line_segment(
+        [r.left_center(), r.right_center()],
+        egui::Stroke::new(1_f32, ui.visuals().widgets.noninteractive.bg_stroke.color),
+    );
+}
+fn row_button(ui: &egui::Ui, text: &str, active: bool, width: f32) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.to_owned()).size(14.))
+        .fill(if active {
+            ui.visuals().selection.bg_fill
+        } else {
+            Color32::TRANSPARENT
+        })
+        .stroke(if active {
+            egui::Stroke::new(1_f32, ui.visuals().selection.stroke.color)
+        } else {
+            egui::Stroke::NONE
+        })
+        .corner_radius(8)
+        .min_size(Vec2::new(width, 32.))
+        .truncate()
+}
+fn list_row(
+    ui: &mut egui::Ui,
+    text: &str,
+    active: bool,
+    width: f32,
+    height: f32,
+    enabled: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(width, height),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, active, text)
+    });
+    let fill = if active {
+        ui.visuals().selection.bg_fill
+    } else if response.hovered() && enabled {
+        ui.visuals().widgets.hovered.bg_fill
+    } else {
+        Color32::TRANSPARENT
+    };
+    let stroke = if response.has_focus() {
+        egui::Stroke::new(1_f32, accent(ui))
+    } else if active {
+        ui.visuals().selection.stroke
+    } else {
+        egui::Stroke::NONE
+    };
+    ui.painter()
+        .rect(rect, 8, fill, stroke, egui::StrokeKind::Inside);
+    let painter = ui.painter_at(rect.shrink2(Vec2::new(8., 0.)));
+    let color = if enabled {
+        ui.visuals().text_color()
+    } else {
+        secondary(ui)
+    };
+    let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(14.), color);
+    let fits = galley.size().x <= width - 16.;
+    painter.galley(
+        egui::pos2(rect.left() + 8., rect.center().y - galley.size().y / 2.),
+        galley,
+        color,
+    );
+    if !fits {
+        response.on_hover_text(text)
+    } else {
+        response
+    }
+}
+fn primary(ui: &egui::Ui, text: &str, width: f32) -> egui::Button<'static> {
+    let (fill, ink) = if ui.visuals().dark_mode {
+        (rgb(237, 236, 230), rgb(30, 31, 30))
+    } else {
+        (rgb(35, 36, 34), Color32::WHITE)
+    };
+    egui::Button::new(RichText::new(text.to_owned()).color(ink))
+        .fill(fill)
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(8)
+        .min_size(Vec2::new(width, 36.))
+}
+fn status_dot(ui: &mut egui::Ui, text: &str, live: bool) {
+    let c = if live { accent(ui) } else { secondary(ui) };
+    ui.label(RichText::new(text).size(13.).color(c));
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(12.), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), 3.5, c);
+}
+fn legend_line(ui: &mut egui::Ui, color: Color32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(20., 12.), egui::Sense::hover());
+    ui.painter().line_segment(
+        [r.left_center(), r.right_center()],
+        egui::Stroke::new(2_f32, color),
+    );
 }
 fn configure(ctx: &egui::Context, dark: bool) {
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "Inter".into(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/Inter-Regular.ttf"
-        ))),
-    );
-    fonts.font_data.insert(
-        "Inter Bold".into(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/Inter-Bold.ttf"
-        ))),
-    );
-    fonts
-        .families
-        .entry(egui::FontFamily::Proportional)
-        .or_default()
-        .insert(0, "Inter".into());
-    let mut fallback = fonts.families[&egui::FontFamily::Proportional].clone();
-    fallback.insert(0, "Inter Bold".into());
-    fonts.families.insert(bold_family(), fallback);
+    for (name, bytes, family) in [
+        (
+            "Plex Sans",
+            include_bytes!("../assets/fonts/PlexSans-Regular.ttf").as_slice(),
+            egui::FontFamily::Proportional,
+        ),
+        (
+            "DM Mono",
+            include_bytes!("../assets/fonts/DMMono-Regular.ttf").as_slice(),
+            egui::FontFamily::Monospace,
+        ),
+    ] {
+        fonts.font_data.insert(
+            name.into(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .insert(0, name.into());
+    }
     ctx.set_fonts(fonts);
-
     let mut style = (*ctx.style()).clone();
     style.visuals = if dark {
         egui::Visuals::dark()
     } else {
         egui::Visuals::light()
     };
-    let (base, panel, edge, text, neutral, hover, selected) = if dark {
+    let (base, panel, edge, text, input, hover, selection, select_edge) = if dark {
         (
-            rgb(19, 21, 27),
-            rgb(26, 29, 37),
-            rgb(45, 50, 63),
-            rgb(230, 234, 244),
-            rgb(34, 38, 48),
-            rgb(45, 52, 68),
-            rgb(45, 65, 105),
+            rgb(20, 21, 20),
+            rgb(25, 26, 25),
+            rgb(49, 50, 48),
+            rgb(237, 237, 232),
+            rgb(32, 33, 31),
+            rgb(42, 43, 41),
+            rgb(40, 41, 38),
+            rgb(72, 74, 67),
         )
     } else {
         (
-            rgb(242, 244, 248),
-            rgb(255, 255, 255),
-            rgb(216, 221, 232),
-            rgb(31, 39, 56),
-            rgb(236, 239, 245),
-            rgb(224, 230, 242),
-            rgb(205, 221, 251),
+            rgb(246, 246, 243),
+            rgb(252, 252, 249),
+            rgb(218, 219, 214),
+            rgb(31, 33, 30),
+            rgb(237, 238, 234),
+            rgb(228, 230, 225),
+            rgb(228, 230, 225),
+            rgb(171, 174, 164),
         )
     };
     style.visuals.panel_fill = base;
     style.visuals.window_fill = panel;
-    style.visuals.extreme_bg_color = base;
-    style.visuals.faint_bg_color = neutral;
+    style.visuals.extreme_bg_color = input;
+    style.visuals.faint_bg_color = input;
     style.visuals.override_text_color = Some(text);
     style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1_f32, edge);
-    style.visuals.widgets.noninteractive.fg_stroke.color = if dark {
-        rgb(114, 123, 141)
-    } else {
-        rgb(124, 136, 156)
-    };
-    style.visuals.selection.bg_fill = selected;
-    style.visuals.selection.stroke = egui::Stroke::new(
-        1_f32,
-        if dark {
-            rgb(86, 112, 165)
-        } else {
-            rgb(120, 154, 211)
-        },
-    );
+    style.visuals.widgets.noninteractive.fg_stroke =
+        egui::Stroke::new(1_f32, secondary_color(dark));
+    style.visuals.selection.bg_fill = selection;
+    style.visuals.selection.stroke = egui::Stroke::new(1_f32, select_edge);
     for (w, fill) in [
-        (&mut style.visuals.widgets.inactive, neutral),
+        (&mut style.visuals.widgets.inactive, input),
         (&mut style.visuals.widgets.hovered, hover),
-        (&mut style.visuals.widgets.active, selected),
-        (&mut style.visuals.widgets.open, selected),
+        (&mut style.visuals.widgets.active, selection),
+        (&mut style.visuals.widgets.open, selection),
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
         w.bg_stroke = egui::Stroke::new(1_f32, edge);
         w.fg_stroke = egui::Stroke::new(1_f32, text);
-        w.corner_radius = egui::CornerRadius::same(7);
+        w.corner_radius = egui::CornerRadius::same(8);
         w.expansion = 0.;
     }
     style
@@ -177,13 +230,388 @@ fn configure(ctx: &egui::Context, dark: bool) {
         .insert(egui::TextStyle::Small, egui::FontId::proportional(12.));
     style
         .text_styles
-        .insert(egui::TextStyle::Heading, egui::FontId::proportional(25.));
-    style.spacing.item_spacing = Vec2::new(12., 8.);
-    style.spacing.button_padding = Vec2::new(12., 7.);
-    style.spacing.interact_size.y = 34.;
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(24.));
+    style.spacing.item_spacing = Vec2::new(8., 4.);
+    style.spacing.button_padding = Vec2::new(12., 6.);
+    style.spacing.interact_size.y = 32.;
     ctx.set_style(style);
 }
+fn secondary_color(dark: bool) -> Color32 {
+    if dark {
+        rgb(169, 170, 166)
+    } else {
+        rgb(81, 83, 79)
+    }
+}
 
+fn available_metrics(counter: bool) -> Vec<Metric> {
+    let mut m = vec![Metric::Cpu, Metric::Memory, Metric::Read, Metric::Write];
+    if counter {
+        m.push(Metric::Counter);
+    }
+    m
+}
+fn metric_tabs(ui: &mut egui::Ui, metric: &mut Metric, metrics: &[Metric]) {
+    ui.horizontal_wrapped(|ui| {
+        for &m in metrics {
+            if ui
+                .add(row_button(
+                    ui,
+                    m.short(),
+                    *metric == m,
+                    if m == Metric::Counter { 92. } else { 76. },
+                ))
+                .clicked()
+            {
+                *metric = m;
+            }
+        }
+    });
+    hairline(ui);
+}
+fn delta(a: Option<Stats>, b: Option<Stats>) -> String {
+    match (a, b) {
+        (Some(a), Some(b)) if a.mean > 0. => format!("{:+.1}%", (b.mean / a.mean - 1.) * 100.),
+        _ => "N/A".into(),
+    }
+}
+
+fn measurement_table(
+    ui: &mut egui::Ui,
+    a: &Recording,
+    b: Option<&Recording>,
+    metrics: &[Metric],
+    selected: &mut Metric,
+) {
+    let w = ui.available_width();
+    let count = if b.is_some() { 6 } else { 4 };
+    let metric_w = if b.is_some() {
+        (w * 0.21).clamp(140., 210.)
+    } else {
+        (w * 0.28).clamp(116., 160.)
+    };
+    let other = ((w - metric_w - (count as f32 - 1.) * 8.) / (count as f32 - 1.)).max(58.);
+    let labels: Vec<&str> = if b.is_some() {
+        vec![
+            "Metric",
+            "Baseline mean",
+            "Candidate mean",
+            "Difference",
+            "Baseline p95",
+            "Candidate p95",
+        ]
+    } else {
+        vec!["Metric", "Last", "Mean", "p95"]
+    };
+    ui.horizontal(|ui| {
+        for (i, &label) in labels.iter().enumerate() {
+            let width = if i == 0 { metric_w } else { other };
+            table_cell(ui, label, width, 24., false, i != 0, secondary(ui));
+        }
+    });
+    hairline(ui);
+    let spacing = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 2.;
+    for &m in metrics {
+        let sa = m.summary(a);
+        ui.horizontal(|ui| {
+            if list_row(ui, m.table_name(), m == *selected, metric_w, 28., true).clicked() {
+                *selected = m;
+            }
+            let values = if let Some(b) = b {
+                let sb = m.summary(b);
+                vec![
+                    display(sa.map(|s| s.mean), m),
+                    display(sb.map(|s| s.mean), m),
+                    delta(sa, sb),
+                    display(sa.map(|s| s.p95), m),
+                    display(sb.map(|s| s.p95), m),
+                ]
+            } else {
+                vec![
+                    display(a.samples.last().and_then(|s| m.get(s)), m),
+                    display(sa.map(|s| s.mean), m),
+                    display(sa.map(|s| s.p95), m),
+                ]
+            };
+            for value in values {
+                let color = if m == *selected {
+                    accent(ui)
+                } else {
+                    ui.visuals().text_color()
+                };
+                table_cell(ui, &value, other, 28., true, true, color);
+            }
+        });
+        hairline(ui);
+    }
+    ui.spacing_mut().item_spacing.y = spacing;
+}
+
+fn table_cell(
+    ui: &mut egui::Ui,
+    text: &str,
+    width: f32,
+    height: f32,
+    mono: bool,
+    right: bool,
+    color: Color32,
+) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    let align = if right {
+        egui::Align2::RIGHT_CENTER
+    } else {
+        egui::Align2::LEFT_CENTER
+    };
+    let pos = if right {
+        rect.right_center() - Vec2::new(4., 0.)
+    } else {
+        rect.left_center() + Vec2::new(8., 0.)
+    };
+    p.text(
+        pos,
+        align,
+        text,
+        if mono {
+            egui::FontId::monospace(12.)
+        } else {
+            egui::FontId::proportional(12.)
+        },
+        color,
+    );
+}
+fn empty_trace(ui: &mut egui::Ui, height: f32) {
+    let (r, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let p = ui.painter_at(r);
+    let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    for n in 1..5 {
+        let y = r.top() + r.height() * n as f32 / 5.;
+        p.line_segment(
+            [egui::pos2(r.left() + 48., y), egui::pos2(r.right() - 8., y)],
+            egui::Stroke::new(1_f32, color),
+        );
+    }
+    p.text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        "No samples yet",
+        egui::FontId::proportional(16.),
+        secondary(ui),
+    );
+}
+fn nice_step(span: f64) -> f64 {
+    if !span.is_finite() || span <= 0. {
+        return 1.;
+    }
+    let raw = (span / 4.).max(1e-12);
+    let power = 10f64.powf(raw.log10().floor());
+    let ratio = raw / power;
+    (if ratio <= 1. {
+        1.
+    } else if ratio <= 2. {
+        2.
+    } else if ratio <= 5. {
+        5.
+    } else {
+        10.
+    }) * power
+}
+fn tick(v: f64, step: f64) -> String {
+    if v.abs() >= 1_000_000. || (step < 0.001 && v != 0.) {
+        return format!("{v:.1e}");
+    }
+    if step >= 1. {
+        format!("{v:.0}")
+    } else if step >= 0.1 {
+        format!("{v:.1}")
+    } else if step >= 0.01 {
+        format!("{v:.2}")
+    } else {
+        format!("{v:.3}")
+    }
+}
+fn trace(ui: &mut egui::Ui, a: &Recording, b: Option<&Recording>, m: Metric, height: f32) {
+    let recs = [Some(a), b];
+    let observations = recs
+        .iter()
+        .flatten()
+        .flat_map(|r| r.samples.iter().filter_map(|s| m.get(s)))
+        .filter(|v| v.is_finite())
+        .collect::<Vec<_>>();
+    if observations.is_empty() {
+        empty_trace(ui, height);
+        return;
+    }
+    let max = observations
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min = observations.iter().copied().fold(f64::INFINITY, f64::min);
+    let ylow = if matches!(m, Metric::Memory | Metric::Counter) {
+        min - (max - min).max(max.abs() * 0.015).max(0.001) * 0.12
+    } else {
+        0.
+    };
+    let span = (max - ylow).max(max.abs() * 0.02).max(0.001);
+    let step = nice_step(span);
+    let lo = (ylow / step).floor() * step;
+    let hi = ((max / step).ceil() * step).max(lo + step);
+    if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+        empty_trace(ui, height);
+        return;
+    }
+    let end = recs
+        .iter()
+        .flatten()
+        .filter_map(|r| r.samples.last().map(|s| s.elapsed_ms as f64 / 1000.))
+        .fold(1., f64::max);
+    let time_step = nice_step(end);
+    let end = (end / time_step).ceil() * time_step;
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let plot = egui::Rect::from_min_max(
+        rect.min + Vec2::new(64., 16.),
+        rect.max - Vec2::new(28., 32.),
+    );
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 12, ui.visuals().window_fill);
+    let grid = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    let text = secondary(ui);
+    let mono = egui::FontId::monospace(11.);
+    let to_screen = |t: f64, v: f64| {
+        egui::pos2(
+            egui::lerp(plot.left()..=plot.right(), (t / end) as f32),
+            egui::lerp(plot.bottom()..=plot.top(), ((v - lo) / (hi - lo)) as f32),
+        )
+    };
+    let ticks = (((hi - lo) / step).round() as usize).min(12);
+    for k in 0..=ticks {
+        let v = lo + k as f64 * step;
+        let y = to_screen(0., v).y;
+        p.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            egui::Stroke::new(1_f32, grid),
+        );
+        p.text(
+            egui::pos2(plot.left() - 10., y),
+            egui::Align2::RIGHT_CENTER,
+            tick(v, step),
+            mono.clone(),
+            text,
+        );
+    }
+    for k in 0..=((end / time_step).round() as usize).min(12) {
+        let t = k as f64 * time_step;
+        let x = to_screen(t, lo).x;
+        p.line_segment(
+            [
+                egui::pos2(x, plot.bottom()),
+                egui::pos2(x, plot.bottom() + 5.),
+            ],
+            egui::Stroke::new(1_f32, text),
+        );
+        p.text(
+            egui::pos2(x, plot.bottom() + 10.),
+            egui::Align2::CENTER_TOP,
+            format!("{}s", tick(t, time_step)),
+            mono.clone(),
+            text,
+        );
+    }
+    let painter = p.with_clip_rect(plot);
+    for (rec, color) in [
+        (
+            Some(a),
+            if b.is_some() {
+                baseline(ui)
+            } else {
+                accent(ui)
+            },
+        ),
+        (b, accent(ui)),
+    ] {
+        if let Some(r) = rec {
+            let mut segment = Vec::new();
+            for s in &r.samples {
+                if let Some(value) = m.get(s).filter(|v| v.is_finite()) {
+                    segment.push(to_screen(s.elapsed_ms as f64 / 1000., value));
+                } else if !segment.is_empty() {
+                    draw_segment(&painter, std::mem::take(&mut segment), color);
+                }
+            }
+            draw_segment(&painter, segment, color);
+        }
+    }
+    let active = b.unwrap_or(a);
+    if let Some(s) = active.samples.last() {
+        if let Some(v) = m.get(s).filter(|v| v.is_finite()) {
+            p.circle_filled(to_screen(s.elapsed_ms as f64 / 1000., v), 3.5, accent(ui));
+        }
+    }
+    if let Some(pos) = response.hover_pos().filter(|pos| plot.contains(*pos)) {
+        let t = ((pos.x - plot.left()) / plot.width()) as f64 * end;
+        p.line_segment(
+            [
+                egui::pos2(pos.x, plot.top()),
+                egui::pos2(pos.x, plot.bottom()),
+            ],
+            egui::Stroke::new(1_f32, text),
+        );
+        let describe = |r: &Recording| {
+            r.samples
+                .iter()
+                .min_by(|a, b| {
+                    ((a.elapsed_ms as f64 / 1000. - t).abs())
+                        .total_cmp(&((b.elapsed_ms as f64 / 1000. - t).abs()))
+                })
+                .map(|s| {
+                    format!(
+                        "{:.1} s  {}",
+                        s.elapsed_ms as f64 / 1000.,
+                        display(m.get(s), m)
+                    )
+                })
+                .unwrap_or_else(|| "No sample".into())
+        };
+        let detail = if let Some(b) = b {
+            format!("Baseline: {}\nCandidate: {}", describe(a), describe(b))
+        } else {
+            describe(a)
+        };
+        response.on_hover_text(detail);
+    }
+}
+fn draw_segment(p: &egui::Painter, points: Vec<egui::Pos2>, color: Color32) {
+    if points.len() > 1 {
+        p.add(egui::Shape::line(points, egui::Stroke::new(2_f32, color)));
+    } else if let Some(pt) = points.first() {
+        p.circle_filled(*pt, 2., color);
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1240., 820.])
+            .with_min_inner_size([980., 680.]),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "RivetMeter",
+        options,
+        Box::new(|cc| {
+            configure(&cc.egui_ctx, true);
+            Ok(Box::new(App::new()))
+        }),
+    )
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Capture,
@@ -202,7 +630,8 @@ struct App {
     library: Vec<(String, Recording)>,
     left: usize,
     right: usize,
-    compare_io: bool,
+    metric: Metric,
+    library_selection: usize,
     location: String,
     notice: String,
     dark: bool,
@@ -238,7 +667,8 @@ impl App {
             library: vec![],
             left: 0,
             right: 0,
-            compare_io: false,
+            metric: Metric::Cpu,
+            library_selection: 0,
             location: default_dir().to_string_lossy().into_owned(),
             notice: String::new(),
             dark: true,
@@ -300,511 +730,382 @@ impl App {
         }
     }
     fn capture(&mut self, ui: &mut egui::Ui, v: &View) {
-        page_title(
-            ui,
-            "Capture",
-            "Record repeatable application benchmarks, then compare the results.",
-        );
-        ui.horizontal_top(|ui| {
-            let left_width = (ui.available_width() * 0.36).clamp(310.,390.);
-            ui.allocate_ui_with_layout(Vec2::new(left_width,0.), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(left_width);
-        surface(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            section_title(ui, "Recording setup");
-            ui.label(RichText::new("Run name").color(muted(ui)).size(12.));
-            ui.add_enabled(!v.running, egui::TextEdit::singleline(&mut self.title).char_limit(160).desired_width(ui.available_width()));
-            ui.add_enabled_ui(!v.running, |ui| {
-                ui.checkbox(&mut self.children, "Include child processes");
-                ui.columns(2, |cols| {
-                    cols[0].label(RichText::new("Interval").size(12.).color(muted(&cols[0])));
-                    egui::ComboBox::from_id_salt("interval").selected_text(format!("{} ms",self.interval)).width(cols[0].available_width()).show_ui(&mut cols[0], |ui| {
-                        for n in [500,1000,2000,5000,10000] { ui.selectable_value(&mut self.interval,n,format!("{n} ms")); }
-                    });
-                    cols[1].label(RichText::new("Duration").size(12.).color(muted(&cols[1])));
-                    cols[1].add(egui::DragValue::new(&mut self.duration).range(5..=3600).suffix(" s"));
-                });
-            });
-            ui.horizontal_wrapped(|ui| {
-                let valid = self.selected.is_some_and(|id| {
-                    v.processes
-                        .iter()
-                        .any(|p| p.identity == id && id.started != 0)
-                }) && !self.title.trim().is_empty()
-                    && self.title.len() <= 256;
-                if ui
-                    .add_enabled(
-                        valid && !v.running && !self.pending && self.saved_current,
-                        primary_button(ui, "Start recording"),
-                    )
-                    .clicked()
-                {
-                    if let Some(root) = self.selected {
-                        let _ = self.worker.tx.send(Command::Start {
-                            root,
-                            title: self.title.clone(),
-                            children: self.children,
-                            interval_ms: self.interval,
-                            duration_ms: self.duration * 1000,
-                            counter_path: if self.counter_path.trim().is_empty() {
-                                None
-                            } else {
-                                Some(self.counter_path.trim().into())
-                            },
-                        });
-                        self.pending = true;
-                        self.saved_current = false;
-                        self.notice.clear();
-                    }
-                }
-                if ui
-                    .add_enabled(v.running, egui::Button::new("Stop"))
-                    .clicked()
-                {
-                    let _ = self.worker.tx.send(Command::Stop);
-                }
-                if let Some(r) = &v.recording {
-                    if ui
-                        .add_enabled(
-                            !v.running
-                                && !r.samples.is_empty()
-                                && !self.saved_current
-                                && !self.pending,
-                            egui::Button::new("Save run"),
-                        )
-                        .clicked()
-                    {
-                        self.persist(r);
-                    }
-                    if !self.saved_current
-                        && !v.running
-                        && !self.pending
-                        && ui.button("Discard run…").clicked()
-                    {
-                        self.confirm_discard = true;
-                    }
-                }
-            });
-            #[cfg(windows)]
-            ui.add_enabled_ui(!v.running && !self.pending, |ui| {
-                ui.vertical(|ui| {
-                    ui.label("Optional system counter");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.counter_path)
-                            .hint_text(r"\Memory\Available MBytes")
-                            .char_limit(200)
-                            .desired_width(ui.available_width()),
-                    );
-                });
-                ui.small("English local PDH path. No wildcards or remote hosts.");
-            });
-            if !self.saved_current && !v.running && !self.pending {
-                ui.label("Save or discard this run before starting another.");
-            }
-            if let Some(id) = self.selected {
-                if let Some(p) = v.processes.iter().find(|p| p.identity == id) {
-                    ui.label(RichText::new(format!("Target: {} · PID {}",p.name,id.pid)).size(12.).color(muted(ui)));
-                }
-            }
-        });
-        ui.add_space(8.);
-        surface(ui).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                section_title(ui, "Processes");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Refresh").clicked() { let _ = self.worker.tx.send(Command::Refresh); }
-                });
-            });
-            ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                            .margin(egui::Margin::symmetric(9,6))
-                        .hint_text("Filter processes or PID…")
-                        .desired_width(ui.available_width()),
-                );
-
-
-            let mut rows = v
-                .processes
-                .iter()
-                .filter(|p| {
-                    let q = self.query.to_lowercase();
-                    p.name.to_lowercase().contains(&q) || p.identity.pid.to_string().contains(&q)
-                })
-                .collect::<Vec<_>>();
-            rows.sort_by(|a, b| {
-                b.resident_bytes
-                    .cmp(&a.resident_bytes)
-                    .then(a.identity.pid.cmp(&b.identity.pid))
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("PROCESS / PID").size(11.).color(muted(ui)));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("WORKING SET").size(11.).color(muted(ui)));
-                });
-            });
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt("processes")
-                .max_height(240.)
-                .show_rows(ui, 38., rows.len(), |ui, range| {
-                    for row in &rows[range] {
-                        ui.horizontal(|ui| {
-                            let width = (ui.available_width() - 88.).max(130.);
-                            let active = self.selected == Some(row.identity);
-                            if ui
-                                .add_enabled(
-                                    !v.running && row.identity.started != 0,
-                                    egui::Button::new(format!(
-                                        "{}  ·  {}",
-                                        row.name, row.identity.pid
-                                    ))
-                                    .frame(active)
-                                    .fill(if active {ui.visuals().selection.bg_fill} else {Color32::TRANSPARENT})
-                                    .stroke(egui::Stroke::NONE)
-                                    .corner_radius(7)
-                                    .min_size(Vec2::new(width, 32.)).truncate(),
-                                )
-                                .clicked()
-                            {
-                                self.selected = Some(row.identity);
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(format!(
-                                        "{:.1} MiB",
-                                        row.resident_bytes as f64 / 1048576.
-                                    ));
-                                },
-                            );
-                        });
-                    }
-                });
-        });
-            });
-            let width = ui.available_width().max(300.);
-            ui.allocate_ui_with_layout(Vec2::new(width,0.), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(width);
-        ui.add_space(8.);
-        if let Some(r) = &v.recording {
-            surface(ui).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                let count = r.samples.len();
-                let elapsed = r.samples.last().map_or(0, |s| s.elapsed_ms);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(if v.running {
-                            "● RECORDING"
-                        } else {
-                            "CAPTURE ENDED"
-                        })
-                        .color(ACCENT)
-                        .family(bold_family()),
-                    );
-                    ui.label(format!(
-                        "{:.1}s  /  {count} samples",
-                        elapsed as f64 / 1000.
-                    ));
-                    ui.label(&r.target);
-                });
-                if v.running {
-                    ui.add(
-                        egui::ProgressBar::new(
-                            (elapsed as f32 / (self.duration as f32 * 1000.)).min(1.),
-                        )
-                        .show_percentage(),
-                    );
-                }
-                ui.add_space(4.);
-                for (m, id, label) in [(Metric::Cpu,"capture-cpu","CPU utilization"), (Metric::Memory,"capture-mem","Working set memory")] {
-                    ui.horizontal(|ui| {
-                        section_title(ui,label);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(display(r.samples.last().and_then(|s|m.get(s)),m)).size(23.).family(bold_family()));
-                        });
-                    });
-                    chart(ui,id,r,None,m,134.,ui.available_width());
-                    ui.add_space(4.);
-                }
-                ui.columns(2,|cols| {
-                    for (col,m) in cols.iter_mut().zip([Metric::Read,Metric::Write]) {
-                        col.label(RichText::new(m.name()).size(12.).color(muted(col)));
-                        col.label(RichText::new(display(r.samples.last().and_then(|s|m.get(s)),m)).size(21.).family(bold_family()));
-                    }
-                });
-            });
-        } else {
-            surface(ui).show(ui, |ui| {
-                section_title(ui, "Capture timeline");
-                ui.label(RichText::new("Select a process and start recording to see its CPU, memory and I/O.").color(muted(ui)));
-            });
-        }
-        if let Some(r) = &v.recording {
-            if let Some(path) = &r.counter_path {
-                ui.label(format!("PDH: {path}"));
-                chart(
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Capture").size(32.));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                status_dot(
                     ui,
-                    "live-pdh",
-                    r,
-                    None,
-                    Metric::Counter,
-                    120.,
-                    ui.available_width(),
+                    if v.running {
+                        "Recording"
+                    } else if self.pending {
+                        "Starting"
+                    } else if v.recording.is_some() {
+                        "Capture complete"
+                    } else {
+                        "Idle"
+                    },
+                    v.running,
                 );
-            }
-        }
+            });
+        });
+        ui.label(
+            RichText::new("Record a workload to measure its resource use").color(secondary(ui)),
+        );
+        ui.add_space(16.);
+        ui.horizontal_top(|ui| {
+            let left_width = 284.;
+            ui.allocate_ui_with_layout(Vec2::new(left_width,560.), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(left_width);
+                section(ui,"Target");
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Find process or PID").desired_width(184.).margin(egui::Margin::symmetric(8,6)));
+                    if ui.button("Refresh").clicked() { let _=self.worker.tx.send(Command::Refresh); }
+                });
+                let q=self.query.to_lowercase();
+                let mut rows=v.processes.iter().filter(|p|p.name.to_lowercase().contains(&q)||p.identity.pid.to_string().contains(&q)).collect::<Vec<_>>();
+                rows.sort_by(|a,b|b.resident_bytes.cmp(&a.resident_bytes).then(a.identity.pid.cmp(&b.identity.pid)));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Process").size(12.).color(secondary(ui)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {ui.label(RichText::new("Memory").size(12.).color(secondary(ui)));});
+                });
+                hairline(ui);
+                if rows.is_empty() {ui.label(RichText::new("No matching processes").color(secondary(ui)));}
+                egui::ScrollArea::vertical().id_salt("process-list").min_scrolled_height(140.).max_height(168.).auto_shrink([false,false]).show_rows(ui,36.,rows.len(), |ui, range| {
+                    for p in &rows[range] {
+                        let active=self.selected==Some(p.identity);
+                        ui.horizontal(|ui| {
+                            let name=format!("{}  ·  {}",p.name,p.identity.pid);
+                            if list_row(ui,&name,active,184.,32.,!v.running&&!self.pending&&p.identity.started!=0).clicked(){self.selected=Some(p.identity);}
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                                ui.label(number(format!("{:.1}", p.resident_bytes as f64/1048576.),12.).color(secondary(ui)));
+                            });
+                        });
+                    }
+                });
+                ui.label(RichText::new("Working set in MiB").size(12.).color(secondary(ui)));
+                ui.add_space(16.);
+                hairline(ui);
+                ui.add_space(4.);
+                section(ui,"Recording settings");
+                ui.add_enabled_ui(!v.running&&!self.pending,|ui|{
+                    ui.label(RichText::new("Run name").size(12.).color(secondary(ui)));
+                    ui.add(egui::TextEdit::singleline(&mut self.title).desired_width(ui.available_width()).char_limit(160).margin(egui::Margin::symmetric(8,6)));
+                    ui.columns(2, |cols| {
+                        cols[0].label(RichText::new("Sample interval").size(12.).color(secondary(&cols[0])));
+                        egui::ComboBox::from_id_salt("interval").selected_text(format!("{} ms",self.interval)).width(cols[0].available_width()).show_ui(&mut cols[0],|ui|{
+                            for n in [500,1000,2000,5000,10000] {ui.selectable_value(&mut self.interval,n,format!("{n} ms"));}
+                        });
+                        cols[1].label(RichText::new("Duration").size(12.).color(secondary(&cols[1])));
+                        cols[1].add(egui::DragValue::new(&mut self.duration).range(5..=3600).suffix(" s"));
+                    });
+                    ui.checkbox(&mut self.children,"Include child processes");
+                    #[cfg(windows)]
+                    egui::CollapsingHeader::new("System counter (optional)").show(ui,|ui|{
+                        ui.add(egui::TextEdit::singleline(&mut self.counter_path).hint_text(r"\Memory\Available MBytes").desired_width(ui.available_width()).char_limit(200));
+                        ui.small("English local PDH path only");
+                    });
+                });
+                ui.add_space(8.);
+                let valid=self.selected.is_some_and(|id|v.processes.iter().any(|p|p.identity==id&&id.started!=0))&&!self.title.trim().is_empty()&&self.title.len()<=256;
+                if v.running {
+                    if ui.add(primary(ui,"Stop recording",ui.available_width())).clicked(){let _=self.worker.tx.send(Command::Stop);}
+                } else if !self.saved_current&&!self.pending {
+                    if let Some(r)=&v.recording {
+                        if ui.add_enabled(!r.samples.is_empty(),primary(ui,"Save recording",ui.available_width())).clicked(){self.persist(r);}
+                    }
+                    if ui.button("Discard recording…").clicked(){self.confirm_discard=true;}
+                } else if ui.add_enabled(valid&&!self.pending,primary(ui,if self.pending {"Starting…"} else {"Start recording"},ui.available_width())).clicked(){
+                    if let Some(root)=self.selected {
+                        let _=self.worker.tx.send(Command::Start{root,title:self.title.clone(),children:self.children,interval_ms:self.interval,duration_ms:self.duration*1000,counter_path:if self.counter_path.trim().is_empty(){None}else{Some(self.counter_path.trim().into())}});
+                        self.pending=true;self.saved_current=false;self.notice.clear();
+                    }
+                }
+            });
+            ui.add_space(8.);
+            ui.separator();
+            ui.add_space(8.);
+            let w=ui.available_width().max(420.);
+            ui.allocate_ui_with_layout(Vec2::new(w,560.),egui::Layout::top_down(egui::Align::Min),|ui|{
+                ui.set_width(w);
+                if let Some(r)=&v.recording {
+                    let count=r.samples.len();
+                    let elapsed=r.samples.last().map_or(0,|s|s.elapsed_ms);
+                    let metrics=available_metrics(r.counter_path.is_some());
+                    if !metrics.contains(&self.metric){self.metric=Metric::Cpu;}
+                    ui.horizontal(|ui|{
+                        ui.vertical(|ui|{
+                            ui.label(RichText::new(&r.title).size(20.));
+                            ui.label(RichText::new(format!("{}  /  {} samples",r.target,count)).size(13.).color(secondary(ui)));
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                            ui.label(number(format!("{:.1} s",elapsed as f64/1000.),24.));
+                        });
+                    });
+                    if v.running {ui.add(egui::ProgressBar::new((elapsed as f32/(self.duration as f32*1000.)).min(1.)).desired_height(3.).fill(accent(ui)));}
+                    ui.add_space(12.);
+                    metric_tabs(ui,&mut self.metric,&metrics);
+                    ui.add_space(8.);
+                    let m=self.metric;
+                    ui.horizontal(|ui|{
+                        ui.label(number(display(r.samples.last().and_then(|s|m.get(s)),m),32.).color(accent(ui)));
+                        ui.label(RichText::new(m.name()).size(14.).color(secondary(ui)));
+                    });
+                    if m==Metric::Counter { if let Some(path)=&r.counter_path { ui.label(RichText::new(path).size(12.).color(secondary(ui))); } }
+                    trace(ui,r,None,m,216.);
+                    ui.add_space(12.);
+                    section(ui,"Measurements");
+                    measurement_table(ui,r,None,&metrics,&mut self.metric);
+                } else {
+                    ui.add_space(16.);
+                    ui.label(RichText::new("Ready to record").size(24.));
+                    ui.label(RichText::new("Choose a running process, set the interval and duration, then start recording").color(secondary(ui)));
+                    empty_trace(ui,244.);
+                    ui.label(RichText::new("CPU, memory and I/O readings appear here as samples arrive").color(secondary(ui)));
+                }
             });
         });
     }
+
     fn recordings(&mut self, ui: &mut egui::Ui) {
-        page_title(
-            ui,
-            "Recordings",
-            "Review saved benchmarks, import a run, or export measurements to CSV.",
-        );
-        surface(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            section_title(ui, "Local library");
-            ui.label("Recordings folder");
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.location)
-                        .margin(egui::Margin::symmetric(9, 6))
-                        .desired_width((ui.available_width() - 260.).max(180.)),
-                );
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Recordings").size(32.));
+                ui.label(RichText::new("Saved benchmark runs").color(secondary(ui)));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Reload folder").clicked() {
                     self.reload_library();
                 }
-            });
-            #[cfg(windows)]
-            if ui.button("Import JSON…").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("RivetMeter recording", &["json"])
-                    .pick_file()
-                {
-                    match import(&path) {
-                        Ok(r) => self.add(r, path.to_string_lossy().into_owned()),
-                        Err(e) => self.notice = e,
+                #[cfg(windows)]
+                if ui.add(primary(ui, "Import JSON", 120.)).clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("RivetMeter recording", &["json"])
+                        .pick_file()
+                    {
+                        match import(&path) {
+                            Ok(r) => {
+                                self.add(r, path.to_string_lossy().into_owned());
+                                self.library_selection = self.right;
+                            }
+                            Err(e) => self.notice = e,
+                        }
                     }
                 }
-            }
+            });
         });
-        ui.add_space(8.);
-        surface(ui).show(ui, |ui| {
-            section_title(ui, &format!("{} saved runs", self.library.len()));
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Folder").size(12.).color(secondary(ui)));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.location)
+                    .desired_width(ui.available_width())
+                    .margin(egui::Margin::symmetric(8, 6)),
+            );
+        });
+        ui.add_space(16.);
+        if self.library.is_empty() {
+            section(ui, "No saved recordings");
+            ui.label(
+                RichText::new("Record a workload and save it here to compare or export it later")
+                    .color(secondary(ui)),
+            );
+            if ui.add(primary(ui, "Go to capture", 144.)).clicked() {
+                self.page = Page::Capture;
+            }
+            return;
+        }
+        self.library_selection = self.library_selection.min(self.library.len() - 1);
+        ui.horizontal_top(|ui| {
+            let width = 312.;
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 500.),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    section(ui, &format!("{} saved runs", self.library.len()));
+                    hairline(ui);
+                    egui::ScrollArea::vertical()
+                        .id_salt("recording-list")
+                        .min_scrolled_height(180.)
+                        .max_height(420.)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for (i, (_, r)) in self.library.iter().enumerate() {
+                                let sel = self.library_selection == i;
+                                if list_row(ui, &r.title, sel, ui.available_width(), 32., true)
+                                    .clicked()
+                                {
+                                    self.library_selection = i;
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}  ·  {:.1} s  ·  {} samples",
+                                        r.target,
+                                        r.samples.last().map_or(0, |s| s.elapsed_ms) as f64 / 1000.,
+                                        r.samples.len()
+                                    ))
+                                    .size(12.)
+                                    .color(secondary(ui)),
+                                );
+                                hairline(ui);
+                            }
+                        });
+                },
+            );
+            ui.add_space(8.);
             ui.separator();
-            if self.library.is_empty() {
-                ui.label("No saved recordings yet. Record a workload and click Save run.");
-            }
-            let mut export = None;
-            for (i, (path, r)) in self.library.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&r.title).size(16.).family(bold_family()));
-                        ui.small(format!(
-                            "{} · {} samples · {:.1}s",
+            ui.add_space(8.);
+            let w = ui.available_width().max(400.);
+            ui.allocate_ui_with_layout(
+                Vec2::new(w, 500.),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(w);
+                    let (path, r) = &self.library[self.library_selection];
+                    ui.label(RichText::new(&r.title).size(24.));
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  /  {} ms interval  /  {} samples",
                             r.target,
-                            r.samples.len(),
-                            r.samples.last().map_or(0, |s| s.elapsed_ms) as f64 / 1000.
-                        ));
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            r.interval_ms,
+                            r.samples.len()
+                        ))
+                        .size(13.)
+                        .color(secondary(ui)),
+                    );
+                    ui.add_space(8.);
+                    let metrics = available_metrics(r.counter_path.is_some());
+                    if !metrics.contains(&self.metric) {
+                        self.metric = Metric::Cpu;
+                    }
+                    metric_tabs(ui, &mut self.metric, &metrics);
+                    if self.metric == Metric::Counter {
+                        if let Some(path) = &r.counter_path {
+                            ui.label(RichText::new(path).size(12.).color(secondary(ui)));
+                        }
+                    }
+                    trace(ui, r, None, self.metric, 192.);
+                    measurement_table(ui, r, None, &metrics, &mut self.metric);
+                    ui.add_space(12.);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(primary(ui, "Compare as candidate", 168.)).clicked() {
+                            self.right = self.library_selection;
+                            self.page = Page::Compare;
+                        }
+                        if ui.button("Use as baseline").clicked() {
+                            self.left = self.library_selection;
+                            self.page = Page::Compare;
+                        }
                         if ui.button("Export CSV").clicked() {
-                            export = Some((path.clone(), r.clone()));
-                        }
-                        if ui.button("Use as B").clicked() {
-                            self.right = i;
-                            self.page = Page::Compare;
-                        }
-                        if ui.button("Use as A").clicked() {
-                            self.left = i;
-                            self.page = Page::Compare;
+                            let mut out = PathBuf::from(path).with_extension("csv");
+                            if out.exists() {
+                                out = out.with_extension("export.csv");
+                            }
+                            match csv(&out, r) {
+                                Ok(()) => self.notice = format!("Exported: {}", out.display()),
+                                Err(e) => self.notice = e,
+                            }
                         }
                     });
-                });
-                ui.separator();
-            }
-            if let Some((path, r)) = export {
-                let mut out = PathBuf::from(path).with_extension("csv");
-                if out.exists() {
-                    out = out.with_extension("export.csv");
-                }
-                match csv(&out, &r) {
-                    Ok(()) => self.notice = format!("Exported: {}", out.display()),
-                    Err(e) => self.notice = e,
-                }
-            }
+                },
+            );
         });
     }
+
     fn compare(&mut self, ui: &mut egui::Ui) {
-        page_title(
-            ui,
-            "Compare runs",
-            "Inspect the difference between two recordings of the same workload.",
+        ui.label(RichText::new("Compare runs").size(32.));
+        ui.label(
+            RichText::new("Compare recordings from the same machine and workload")
+                .color(secondary(ui)),
         );
+        ui.add_space(16.);
         if self.library.len() < 2 {
-            ui.add_space(12.);
-            ui.label("Save or import two recordings first.");
+            section(ui, "Two recordings required");
+            ui.label(
+                RichText::new("Save or import two runs to compare their resource use")
+                    .color(secondary(ui)),
+            );
+            if ui.add(primary(ui, "Open recordings", 144.)).clicked() {
+                self.page = Page::Recordings;
+            }
             return;
         }
         self.left = self.left.min(self.library.len() - 1);
         self.right = self.right.min(self.library.len() - 1);
-        surface(ui).show(ui, |ui| {
-            ui.columns(2, |cols| {
-                cols[0].vertical(|ui| {
-                    ui.label(
-                        RichText::new("A  /  BASELINE")
-                            .size(11.)
-                            .color(ACCENT)
-                            .family(bold_family()),
-                    );
-                    egui::ComboBox::from_id_salt("left")
-                        .selected_text(&self.library[self.left].1.title)
-                        .show_ui(ui, |ui| {
-                            for (i, (_, r)) in self.library.iter().enumerate() {
-                                ui.selectable_value(&mut self.left, i, &r.title);
-                            }
-                        });
+        ui.columns(2, |cols| {
+            cols[0].label(
+                RichText::new("Baseline")
+                    .color(secondary(&cols[0]))
+                    .size(12.),
+            );
+            egui::ComboBox::from_id_salt("left")
+                .selected_text(&self.library[self.left].1.title)
+                .width(cols[0].available_width())
+                .show_ui(&mut cols[0], |ui| {
+                    for (i, (_, r)) in self.library.iter().enumerate() {
+                        ui.selectable_value(&mut self.left, i, &r.title);
+                    }
                 });
-                cols[1].vertical(|ui| {
-                    ui.label(
-                        RichText::new("B  /  CANDIDATE")
-                            .size(11.)
-                            .color(BLUE)
-                            .family(bold_family()),
-                    );
-                    egui::ComboBox::from_id_salt("right")
-                        .selected_text(&self.library[self.right].1.title)
-                        .show_ui(ui, |ui| {
-                            for (i, (_, r)) in self.library.iter().enumerate() {
-                                ui.selectable_value(&mut self.right, i, &r.title);
-                            }
-                        });
+            cols[1].label(RichText::new("Candidate").color(accent(&cols[1])).size(12.));
+            egui::ComboBox::from_id_salt("right")
+                .selected_text(&self.library[self.right].1.title)
+                .width(cols[1].available_width())
+                .show_ui(&mut cols[1], |ui| {
+                    for (i, (_, r)) in self.library.iter().enumerate() {
+                        ui.selectable_value(&mut self.right, i, &r.title);
+                    }
                 });
-            });
         });
-        ui.add_space(8.);
         if self.left == self.right {
-            ui.label("Choose two different recordings.");
+            ui.label("Choose two different recordings");
             return;
         }
         let a = &self.library[self.left].1;
         let b = &self.library[self.right].1;
-        for w in warnings(a, b) {
-            ui.label(RichText::new(w).size(12.));
+        for warning in warnings(a, b) {
+            ui.label(RichText::new(warning).size(12.).color(secondary(ui)));
         }
-        ui.columns(4, |cols| {
-            for (col, m) in
-                cols.iter_mut()
-                    .zip([Metric::Cpu, Metric::Memory, Metric::Read, Metric::Write])
-            {
-                surface(col).show(col, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new(m.name()).size(12.).color(muted(ui)));
-                    let sa = m.summary(a);
-                    let sb = m.summary(b);
-                    let d = match (sa, sb) {
-                        (Some(a), Some(b)) if a.mean > 0. => {
-                            format!("{:+.1}%", (b.mean / a.mean - 1.) * 100.)
-                        }
-                        _ => "N/A".into(),
-                    };
-                    let color = if d.starts_with('-') {
-                        if ui.visuals().dark_mode {
-                            BLUE
-                        } else {
-                            rgb(16, 114, 97)
-                        }
-                    } else if d.starts_with('+') && d != "+0.0%" {
-                        rgb(198, 111, 64)
-                    } else {
-                        muted(ui)
-                    };
-                    ui.label(
-                        RichText::new(d)
-                            .size(25.)
-                            .color(color)
-                            .family(bold_family()),
-                    );
-                    ui.spacing_mut().item_spacing.y = 3.;
-                    ui.label(RichText::new("MEAN  A / B").size(10.).color(muted(ui)));
-                    ui.label(
-                        RichText::new(format!(
-                            "{} / {}",
-                            display(sa.map(|s| s.mean), m),
-                            display(sb.map(|s| s.mean), m)
-                        ))
-                        .size(12.),
-                    );
-                    ui.label(RichText::new("P95  A / B").size(10.).color(muted(ui)));
-                    ui.label(
-                        RichText::new(format!(
-                            "{} / {}",
-                            display(sa.map(|s| s.p95), m),
-                            display(sb.map(|s| s.p95), m)
-                        ))
-                        .size(12.),
-                    );
-                });
-            }
-        });
         ui.add_space(8.);
-        if a.counter_path.is_some() && a.counter_path == b.counter_path {
-            ui.label(format!(
-                "PDH: {}",
-                a.counter_path.as_deref().unwrap_or_default()
-            ));
-            chart(
-                ui,
-                "compare-counter",
-                a,
-                Some(b),
-                Metric::Counter,
-                130.,
-                ui.available_width(),
-            );
+        let metrics =
+            available_metrics(a.counter_path.is_some() && a.counter_path == b.counter_path);
+        if !metrics.contains(&self.metric) {
+            self.metric = Metric::Cpu;
         }
+        metric_tabs(ui, &mut self.metric, &metrics);
+        let m = self.metric;
+        let sa = m.summary(a);
+        let sb = m.summary(b);
         ui.horizontal(|ui| {
-            section_title(ui, "Timelines");
+            ui.label(number(display(sb.map(|s| s.mean), m), 32.).color(accent(ui)));
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("Candidate mean")
+                        .size(12.)
+                        .color(secondary(ui)),
+                );
+                ui.label(RichText::new(format!("{} vs baseline", delta(sa, sb))).size(13.));
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new("I/O")
-                            .corner_radius(7)
-                            .selected(self.compare_io),
-                    )
-                    .clicked()
-                {
-                    self.compare_io = true;
-                }
-                if ui
-                    .add(
-                        egui::Button::new("CPU & memory")
-                            .corner_radius(7)
-                            .selected(!self.compare_io),
-                    )
-                    .clicked()
-                {
-                    self.compare_io = false;
-                }
+                ui.label(RichText::new("Candidate").size(12.).color(accent(ui)));
+                legend_line(ui, accent(ui));
+                ui.label(RichText::new("Baseline").size(12.).color(secondary(ui)));
+                legend_line(ui, baseline(ui));
             });
         });
-        let pair = if self.compare_io {
-            [Metric::Read, Metric::Write]
-        } else {
-            [Metric::Cpu, Metric::Memory]
-        };
-        {
-            ui.columns(2, |cols| {
-                for (col, m) in cols.iter_mut().zip(pair) {
-                    surface(col).show(col, |ui| {
-                        section_title(ui, m.name());
-                        chart(ui, m.name(), a, Some(b), m, 142., ui.available_width());
-                    });
-                }
-            });
-            ui.add_space(8.);
+        if m == Metric::Counter {
+            if let Some(path) = &a.counter_path {
+                ui.label(RichText::new(path).size(12.).color(secondary(ui)));
+            }
         }
+        trace(ui, a, Some(b), m, 216.);
+        ui.add_space(8.);
+        section(ui, "Measurement ledger");
+        measurement_table(ui, a, Some(b), &metrics, &mut self.metric);
+        ui.label(
+            RichText::new("Observed resource use, not proof of faster execution")
+                .size(12.)
+                .color(secondary(ui)),
+        );
     }
 }
 impl eframe::App for App {
@@ -859,54 +1160,50 @@ impl App {
             .frame(
                 egui::Frame::new()
                     .fill(ctx.style().visuals.window_fill)
-                    .inner_margin(egui::Margin::symmetric(20, 10)),
+                    .inner_margin(egui::Margin::symmetric(24, 12)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    // Small waveform logomark, rendered natively instead of an emoji.
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.), egui::Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), egui::Sense::hover());
                     let painter = ui.painter();
-                    painter.rect_filled(rect, 10, rgb(52, 85, 157));
-                    let pt = |x: f32, y: f32| rect.min + Vec2::new(x, y);
+                    let color = ui.visuals().text_color();
+                    painter.line_segment(
+                        [
+                            r.left_top() + Vec2::new(3., 4.),
+                            r.left_bottom() + Vec2::new(3., -4.),
+                        ],
+                        egui::Stroke::new(2_f32, color),
+                    );
                     painter.add(egui::Shape::line(
                         vec![
-                            pt(7., 20.),
-                            pt(12., 20.),
-                            pt(16., 10.),
-                            pt(21., 25.),
-                            pt(25., 15.),
-                            pt(29., 15.),
+                            r.left_top() + Vec2::new(8., 4.),
+                            r.left_top() + Vec2::new(18., 4.),
+                            r.left_top() + Vec2::new(20., 9.),
+                            r.left_top() + Vec2::new(8., 13.),
+                            r.left_top() + Vec2::new(20., 20.),
                         ],
-                        egui::Stroke::new(2.2_f32, Color32::WHITE),
+                        egui::Stroke::new(2_f32, color),
                     ));
-                    ui.label(RichText::new("RivetMeter").size(20.).family(bold_family()));
-                    ui.add_space(20.);
+                    ui.label(RichText::new("RivetMeter").size(20.));
+                    ui.add_space(24.);
                     for (page, label) in [
                         (Page::Capture, "Capture"),
                         (Page::Recordings, "Recordings"),
                         (Page::Compare, "Compare"),
                     ] {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new(label).size(14.))
-                                    .frame(self.page == page)
-                                    .fill(if self.page == page {
-                                        ui.visuals().selection.bg_fill
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    })
-                                    .stroke(egui::Stroke::NONE)
-                                    .corner_radius(9)
-                                    .min_size(Vec2::new(94., 36.)),
-                            )
-                            .clicked()
-                        {
+                        let selected = self.page == page;
+                        let res = ui.add(row_button(ui, label, selected, 96.));
+                        if res.clicked() {
                             self.page = page;
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(if self.dark { "Light" } else { "Dark" })
+                            .button(if self.dark {
+                                "Light theme"
+                            } else {
+                                "Dark theme"
+                            })
                             .clicked()
                         {
                             self.dark = !self.dark;
@@ -914,13 +1211,15 @@ impl App {
                         }
                         if let Some(m) = &v.machine {
                             ui.label(
-                                RichText::new(format!(
-                                    "{} threads · {:.0} GB RAM",
-                                    m.logical_cpus,
-                                    m.memory_bytes as f64 / 1073741824.
-                                ))
-                                .size(12.)
-                                .color(muted(ui)),
+                                number(
+                                    format!(
+                                        "{} threads / {:.0} GiB",
+                                        m.logical_cpus,
+                                        m.memory_bytes as f64 / 1073741824.
+                                    ),
+                                    12.,
+                                )
+                                .color(secondary(ui)),
                             );
                         }
                     });
@@ -967,7 +1266,7 @@ impl App {
         });
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Metric {
     Cpu,
     Memory,
@@ -976,6 +1275,24 @@ enum Metric {
     Counter,
 }
 impl Metric {
+    fn short(self) -> &'static str {
+        match self {
+            Self::Cpu => "CPU",
+            Self::Memory => "Memory",
+            Self::Read => "Read I/O",
+            Self::Write => "Write I/O",
+            Self::Counter => "Counter",
+        }
+    }
+    fn table_name(self) -> &'static str {
+        match self {
+            Self::Cpu => "CPU",
+            Self::Memory => "Working set",
+            Self::Read => "Read I/O",
+            Self::Write => "Write I/O",
+            Self::Counter => "PDH counter",
+        }
+    }
     fn name(self) -> &'static str {
         match self {
             Self::Cpu => "CPU (%)",
@@ -1006,71 +1323,13 @@ fn display(v: Option<f64>, m: Metric) -> String {
             match m {
                 Metric::Cpu => "%",
                 Metric::Memory => " MiB",
-                _ => " MiB/s",
+                Metric::Read | Metric::Write => " MiB/s",
+                Metric::Counter => "",
             }
         )
     })
     .unwrap_or_else(|| "N/A".into())
 }
-fn chart(
-    ui: &mut egui::Ui,
-    id: &str,
-    a: &Recording,
-    b: Option<&Recording>,
-    m: Metric,
-    height: f32,
-    width: f32,
-) {
-    // Render contiguous segments separately so missing observations never turn into fabricated lines.
-    let segments = |r: &Recording| {
-        let mut groups = vec![];
-        let mut segment = vec![];
-        for sample in &r.samples {
-            if let Some(v) = m.get(sample) {
-                segment.push([sample.elapsed_ms as f64 / 1000., v]);
-            } else if !segment.is_empty() {
-                groups.push(std::mem::take(&mut segment));
-            }
-        }
-        if !segment.is_empty() {
-            groups.push(segment);
-        }
-        groups
-    };
-    let plot = Plot::new(id)
-        .height(height)
-        .width(width)
-        .allow_drag(false)
-        .allow_zoom(false)
-        .allow_scroll(false)
-        .grid_spacing(egui::Rangef::new(44., 100.))
-        .show_background(false)
-        .x_axis_label("Seconds");
-    let plot = if b.is_some() {
-        plot.legend(Legend::default())
-    } else {
-        plot
-    };
-    let (a_color, b_color) = if ui.visuals().dark_mode {
-        (ACCENT, BLUE)
-    } else {
-        (rgb(40, 91, 190), rgb(16, 114, 97))
-    };
-    plot.show(ui, |p| {
-        for (r, label, color) in [(Some(a), "A", a_color), (b, "B", b_color)] {
-            if let Some(r) = r {
-                for group in segments(r) {
-                    p.line(
-                        Line::new(label, PlotPoints::from(group))
-                            .color(color)
-                            .width(2.2_f32),
-                    );
-                }
-            }
-        }
-    });
-}
-
 #[cfg(test)]
 mod ui_tests {
     use super::*;
@@ -1104,6 +1363,28 @@ mod ui_tests {
         }
     }
     #[test]
+    fn chart_scale_is_finite_and_positive_for_empty_small_and_large_spans() {
+        for span in [0., 0.00001, 1.0, 17., 100., 1e9, f64::INFINITY] {
+            let step = nice_step(span);
+            assert!(step.is_finite() && step > 0.);
+        }
+        assert_eq!(nice_step(40.), 10.);
+        assert_ne!(tick(0.0002, 0.0002), tick(0.0004, 0.0002));
+    }
+    #[test]
+    fn trace_renders_missing_samples_without_panicking() {
+        let ctx = egui::Context::default();
+        configure(&ctx, true);
+        let mut r = example("Empty CPU observations");
+        for s in &mut r.samples {
+            s.cpu_pct = None;
+        }
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| trace(ui, &r, None, Metric::Cpu, 216.));
+        });
+        assert!(!out.shapes.is_empty());
+    }
+    #[test]
     fn all_views_render_at_normal_and_minimum_width() {
         let ctx = egui::Context::default();
         configure(&ctx, true);
@@ -1120,12 +1401,12 @@ mod ui_tests {
         };
         for dark in [true, false] {
             configure(&ctx, dark);
-            for width in [900., 1120.] {
+            for width in [980., 1240.] {
                 for page in [Page::Capture, Page::Recordings, Page::Compare] {
                     let input = egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
-                            Vec2::new(width, 640.),
+                            Vec2::new(width, 680.),
                         )),
                         ..Default::default()
                     };

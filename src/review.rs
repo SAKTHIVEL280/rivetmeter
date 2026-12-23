@@ -43,14 +43,15 @@ impl Review {
         if self.index >= NAMES.len() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        let baseline = recording("Baseline · build 1", false);
-        let candidate = recording("Candidate · build 2", true);
+        let baseline = recording("Browser startup · build 1", false);
+        let candidate = recording("Browser startup · build 2", true);
         app.library = vec![
             ("baseline.json".into(), baseline.clone()),
             ("candidate.json".into(), candidate.clone()),
         ];
         app.left = 0;
         app.right = 1;
+        app.library_selection = 1;
         app.page = match self.index {
             0 => Page::Capture,
             1 => Page::Recordings,
@@ -61,9 +62,9 @@ impl Review {
             app.dark = dark;
             configure(ctx, dark);
         }
-        app.title = "Candidate · build 2".into();
+        app.title = "Browser startup · build 2".into();
         app.location = r"C:\RivetMeter\recordings".into();
-        app.notice = "Design review · sample data".into();
+        app.notice = "Illustrative sample data".into();
         let processes: Vec<_> = [
             "browser.exe",
             "editor.exe",
@@ -91,7 +92,7 @@ impl Review {
             machine: Some(baseline.machine.clone()),
             recording: Some(candidate),
             running: false,
-            status: "Capture ended. Sample dataset for visual review.".into(),
+            status: "Capture complete · 60 samples".into(),
         }
     }
 
@@ -125,16 +126,31 @@ fn recording(name: &str, candidate: bool) -> Recording {
         end_reason: "Duration reached".into(),
         samples: (0..60)
             .map(|t| {
-                let wave = ((t as f64 * 0.7).sin() + 1.0) * 2.5;
-                let cpu = if candidate { 5.0 } else { 9.5 };
+                let noise = ((t * 17 + 13) % 11) as f64 * 0.19;
+                let activity = if t < 12 {
+                    26.0 * (-((t as f64 - 5.0) / 4.0).powi(2)).exp()
+                } else if (24..34).contains(&t) {
+                    15.0 * (-((t as f64 - 28.0) / 2.8).powi(2)).exp()
+                } else if (43..51).contains(&t) {
+                    10.0 * (-((t as f64 - 46.0) / 2.0).powi(2)).exp()
+                } else {
+                    0.0
+                };
+                let cpu = if candidate {
+                    2.8 + activity * 0.64 + noise
+                } else {
+                    4.5 + activity + noise * 1.5
+                };
                 let memory = if candidate { 394 } else { 520 };
                 Sample {
                     elapsed_ms: t * 1000,
                     process_count: 3,
-                    cpu_pct: (t > 0).then_some(cpu + wave + (t % 11 == 0) as u8 as f64 * 8.),
+                    cpu_pct: (t > 0).then_some(cpu),
                     resident_bytes: Some((memory + t / 3 + t % 7) * 1048576),
-                    read_bps: (t > 0).then_some((0.08 + wave * 0.08) * 1048576.),
-                    write_bps: (t > 0).then_some((0.02 + wave * 0.01) * 1048576.),
+                    read_bps: (t > 0)
+                        .then_some((0.04 + activity * 0.018 + noise * 0.02) * 1048576.),
+                    write_bps: (t > 0)
+                        .then_some((0.02 + activity * 0.002 + noise * 0.01) * 1048576.),
                     counter_value: None,
                 }
             })

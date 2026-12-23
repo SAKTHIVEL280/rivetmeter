@@ -46,4 +46,6 @@ MIT license.
 
 ### Typography
 
-Inter by the Inter Project Authors is bundled under the SIL Open Font License 1.1. See [the font license](assets/fonts/OFL.txt).
+IBM Plex Sans and DM Mono are bundled under the SIL Open Font License 1.1. See [Plex license](assets/fonts/Plex-OFL.txt) and [DM Mono license](assets/fonts/DMMono-OFL.txt).
+
+The visual audit uses [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0); see [design review](docs/UNSLOP.md).
